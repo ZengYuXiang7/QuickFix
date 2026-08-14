@@ -36,17 +36,18 @@ class QuickFix(Module):
         for epoch in range(self.config.tc_epochs):
             t1 = time()
             for trainBatch in trainLoader:
-                optimizer_tc.zero_grad()
+                optimizer_tc.zero_grad(set_to_none=False)
                 timeIdx, userIdx, servIdx, targets = to_device(trainBatch, self.config.device)
                 output = self.light_tc.forward(timeIdx, userIdx, servIdx)
                 loss = self.criterion(output['preds'], targets)
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.light_tc.curr_model.parameters(), max_norm=1.0)
                 optimizer_tc.step()
             t2 = time()
             offline_training_time += t2 - t1
             lr_scheduler.step()
             monitor.track(epoch, self.light_tc.curr_model.state_dict(), loss.item())
-            if monitor.early_stop():
+            if monitor.early_stop() and monitor.params is not None:
                 self.light_tc.curr_model.load_state_dict(monitor.params)
                 if self.config.debug:
                     print(f"Tensor Completion: Early Stop at Epoch {epoch}, Best Epoch {monitor.epoch}")
@@ -59,17 +60,18 @@ class QuickFix(Module):
         for epoch in range(self.config.tf_epochs):
             t1 = time()
             for trainBatch in trainLoader:
-                optimizer_tf.zero_grad()
+                optimizer_tf.zero_grad(set_to_none=False)
                 timeIdx, userIdx, servIdx, targets = to_device(trainBatch, self.config.device)
                 output = self.light_tc.forward(timeIdx, userIdx, servIdx)
                 loss = self.criterion(output['preds'], targets)
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.light_tc.transfer.parameters(), max_norm=1.0)
                 optimizer_tf.step()
             t2 = time()
             offline_training_time += t2 - t1
             lr_scheduler.step()
             monitor.track(epoch, self.light_tc.transfer.state_dict(), loss.item())
-            if monitor.early_stop():
+            if monitor.early_stop() and monitor.params is not None:
                 self.light_tc.transfer.load_state_dict(monitor.params)
                 if self.config.debug:
                     print(f"Transer Module: Early Stop at Epoch {epoch}, Best Epoch {monitor.epoch}")
@@ -114,12 +116,13 @@ class QuickFix(Module):
         for epoch in range(self.config.pt_epochs):
             t1 = time()
             for trainBatch in trainLoader:
-                optimizer_pt.zero_grad()
+                optimizer_pt.zero_grad(set_to_none=False)
                 timeIdx, userIdx, servIdx, targets = to_device(trainBatch, self.config.device)
                 output = self.light_tc.predict_forward(timeIdx, userIdx, servIdx)
                 align_loss = output['align_loss']
                 loss = self.criterion(output['preds'], targets) + 0.001 * align_loss
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.light_tc.extender.parameters(), max_norm=1.0)
                 optimizer_pt.step()
             t2 = time()
             predictor_time += t2 - t1
@@ -138,7 +141,7 @@ class QuickFix(Module):
             vRMSE, vNMAE = res['NRMSE'], res['NMAE']
             # 正常的早停监控
             monitor.track(epoch, self.light_tc.extender.state_dict(), vNMAE)
-            if monitor.early_stop():
+            if monitor.early_stop() and monitor.params is not None:
                 self.light_tc.extender.load_state_dict(monitor.params)
                 if self.config.debug:
                     print(f"Predict Module: Early Stop at Epoch {epoch}, Best Epoch {monitor.epoch}")
@@ -196,14 +199,12 @@ class QuickFix(Module):
         else:
             return local_metrics.compute()
 
-    # 20260203 22时25分4
     def fit_online_per_slice(self, trainLoader):
         self.online_perslice_error_memory = IndexHamHNSWErrorCompensation(self.config)
         self.light_tc.setup_cache(select='predict')
         for trainBatch in trainLoader:
             timeIdx, userIdx, servIdx, targets = to_device(trainBatch, self.config.device)
             output = self.light_tc.predict_forward(timeIdx, userIdx, servIdx)
-            # NEW
             self.online_perslice_error_memory.append(output['hidden'], targets, output['preds'])
         self.online_perslice_error_memory.set_ready()
         self.light_tc.reset_cache()

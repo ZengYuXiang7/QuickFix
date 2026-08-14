@@ -68,17 +68,10 @@ class DataModule:
         self.testset = testset
         self.fullset = fullset
 
-        kwargs = {
-            'num_workers': 4,
-            'persistent_workers': True,
-            'prefetch_factor': 2,
-        }
-
-        loader_kwargs = kwargs
-        self.trainloader = DataLoader(trainset, batch_size=args.bs, shuffle=True, **loader_kwargs)
-        self.validloader = DataLoader(validset, batch_size=args.bs * 16, shuffle=False, **loader_kwargs)
-        self.testloader = DataLoader(testset, batch_size=args.bs * 16, shuffle=False, **loader_kwargs)
-        self.fullloader = DataLoader(fullset, batch_size=args.bs * 16, shuffle=False, **loader_kwargs)
+        self.trainloader = DataLoader(trainset, batch_size=args.bs, shuffle=True, pin_memory=True, drop_last=True)
+        self.validloader = DataLoader(validset, batch_size=args.bs * 16, shuffle=False, pin_memory=True, drop_last=True)
+        self.testloader = DataLoader(testset, batch_size=args.bs * 16, shuffle=False, pin_memory=True, drop_last=False)
+        self.fullloader = DataLoader(fullset, batch_size=args.bs * 16, shuffle=False, pin_memory=True, drop_last=False)
 
     def trainLoader(self):
         return self.trainloader

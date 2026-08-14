@@ -39,7 +39,7 @@ def random_split(data, train, valid=0.1):
     tensorSize = np.prod(data.shape)
 
     train_size = int(tensorSize * train)
-    valid_size = int(tensorSize * valid)
+    valid_size = min(int(tensorSize * valid), max(0, len(nonzeroIdx) - train_size) // 2)
 
     p = np.random.permutation(len(nonzeroIdx))
     nonzeroIdx = nonzeroIdx[p]
@@ -60,7 +60,6 @@ def random_split(data, train, valid=0.1):
 
 
 class TensorDataset(Dataset):
-
     def __init__(self, data):
         self.data = torch.from_numpy(data)
         self.nonzeroIdx = torch.from_numpy(np.vstack(data.nonzero()).T)
@@ -95,13 +94,13 @@ class SequentialTensorDataModule:
         startIdx, endIdx = self.startIdx, self.startIdx + self.window
 
         trainset = TensorDataset(self.train_tensor[startIdx:endIdx])
-        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, num_workers=0)
+        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, pin_memory=True, drop_last=True)
 
         validset = TensorDataset(self.valid_tensor[startIdx:endIdx])
-        validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, num_workers=0)
+        validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=True)
 
         testset = TensorDataset(self.test_tensor[startIdx:endIdx])
-        testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize * 16, num_workers=0)
+        testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=False)
 
         return trainLoader, validLoader, testLoader
 
@@ -111,13 +110,13 @@ class SequentialTensorDataModule:
         startIdx, endIdx = self.startIdx + self.window, self.startIdx + self.window + self.config.num_preds
 
         trainset = TensorDataset(self.train_tensor[startIdx:endIdx])
-        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, num_workers=0)
+        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, pin_memory=True, drop_last=True)
 
         validset = TensorDataset(self.valid_tensor[startIdx:endIdx])
-        validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, num_workers=0)
+        validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=True)
 
         testset = TensorDataset(self.test_tensor[startIdx:endIdx])
-        testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize, num_workers=0)
+        testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize, pin_memory=True, drop_last=False)
 
         return trainLoader, validLoader, testLoader
 
@@ -133,13 +132,13 @@ class SequentialTensorDataModule:
         for idx in range(all_len):
             # print(startIdx, startIdx+idx + 1)
             trainset = TensorDataset(self.train_tensor[startIdx:startIdx + idx + 1])
-            trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, num_workers=0)
+            trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.config.batchsize, pin_memory=True, drop_last=True)
 
             validset = TensorDataset(np.expand_dims(self.valid_tensor[startIdx+idx], axis=0))
-            validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, num_workers=0)
+            validLoader = DataLoader(validset, shuffle=False, batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=True)
 
             testset = TensorDataset(np.expand_dims(self.test_tensor[startIdx+idx], axis=0))
-            testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize, num_workers=0)
+            testLoader = DataLoader(testset, shuffle=False, batch_size=self.config.batchsize, pin_memory=True, drop_last=False)
 
             all_per_slice_train_loader.append(trainLoader)
             all_per_slice_valid_loader.append(validLoader)
@@ -155,9 +154,9 @@ class SequentialTensorDataModule:
 
 
         trainLoader = DataLoader(TensorDataset(self.train_tensor[startIdx:endIdx]), shuffle=True,
-                                 batch_size=self.config.batchsize, num_workers=0)
+                                 batch_size=self.config.batchsize, pin_memory=True, drop_last=True)
         validLoader = DataLoader(TensorDataset(self.valid_tensor[startIdx:endIdx]), shuffle=False,
-                                 batch_size=self.config.batchsize * 16, num_workers=0)
+                                 batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=True)
         testLoader = DataLoader(TensorDataset(self.test_tensor[startIdx:endIdx]), shuffle=False,
-                                batch_size=self.config.batchsize * 16, num_workers=0)
+                                batch_size=self.config.batchsize * 16, pin_memory=True, drop_last=False)
         return trainLoader, validLoader, testLoader

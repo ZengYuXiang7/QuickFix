@@ -99,12 +99,12 @@ class SequentialTensorDataModule:
         startIdx, endIdx = self.startIdx, self.startIdx + self.window
 
         trainset = TensorDataset(self.train_tensor[startIdx:endIdx])
-        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.args.batchsize, num_workers=8)
+        trainLoader = DataLoader(trainset, shuffle=True, batch_size=self.args.batchsize, pin_memory=True, drop_last=True)
 
         validset = TensorDataset(self.valid_tensor[startIdx:endIdx])
-        validLoader = DataLoader(validset, shuffle=False, batch_size=self.args.batchsize, num_workers=8)
+        validLoader = DataLoader(validset, shuffle=False, batch_size=self.args.batchsize, pin_memory=True, drop_last=True)
 
         testset = TensorDataset(self.test_tensor[startIdx:endIdx])
-        testLoader = DataLoader(testset, shuffle=False, batch_size=self.args.batchsize, num_workers=8)
+        testLoader = DataLoader(testset, shuffle=False, batch_size=self.args.batchsize, pin_memory=True, drop_last=False)
 
         return trainLoader, validLoader, testLoader

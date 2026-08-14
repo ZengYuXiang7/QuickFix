@@ -1,5 +1,10 @@
 # coding : utf-8
 # Author : yuxiang Zeng
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 from time import time
 
@@ -29,7 +34,7 @@ def search_speed(config, times=50):
     file_path = "results_log.txt"
     mode = "a"
 
-    rank = config.rank  # 用配置，不写死
+    rank = config.rank
     base_sizes = [10 ** 2, 10 ** 3, 10 ** 4, 10 ** 5, 10 ** 6]
     query_sizes = [128]
 
@@ -46,7 +51,6 @@ def search_speed(config, times=50):
             t2 = time()
             insert_time.append(t2 - t1)
 
-            # 你注释写 single sample，但这里是 1000 条；保留原逻辑
             single_sample = torch.randn((1000, rank)).cpu().numpy()
             t1 = time()
             memory.index.add(single_sample)
@@ -60,7 +64,6 @@ def search_speed(config, times=50):
             search_time = []
             memory = IndexHamHNSWErrorCompensation(config)
 
-            # 给 search 前先加一些数据，避免空索引不稳定
             warmup_base = torch.randn((base_num, rank)).cpu().numpy()
             memory.index.add(warmup_base)
 

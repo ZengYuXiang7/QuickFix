@@ -50,8 +50,8 @@ class SequentialDataset:
         testTensor = curr_tensor * curr_mask
         trainset = TensorDataset(trainTensor)
         testset = TensorDataset(testTensor)
-        trainLoader = DataLoader(trainset, batch_size=1024, shuffle=True)
-        testLoader = DataLoader(testset, batch_size=1024 * 16)
+        trainLoader = DataLoader(trainset, batch_size=1024, shuffle=True, pin_memory=True, drop_last=True)
+        testLoader = DataLoader(testset, batch_size=1024 * 16, pin_memory=True, drop_last=False)
         return trainLoader, testLoader
 
 
@@ -85,19 +85,18 @@ class SequentialFutureDataset:
         currTest = curr_tensor * curr_mask
         trainset = TensorDataset(currTrain)
         testset = TensorDataset(currTest)
-        curr_trainLoader = DataLoader(trainset, batch_size=128, shuffle=True, drop_last=True)
-        curr_testLoader = DataLoader(testset, batch_size=1024)
+        curr_trainLoader = DataLoader(trainset, batch_size=128, shuffle=True, pin_memory=True, drop_last=True)
+        curr_testLoader = DataLoader(testset, batch_size=1024, pin_memory=True, drop_last=False)
 
         if self.start + 2 * self.windows < self.dense.shape[0]:
             future_tensor = self.dense[self.start + self.windows: self.start + 2 * self.windows]
             future_mask = self.mask[self.start + self.windows: self.start + 2 * self.windows]
             futureTrain = future_tensor * (1 - future_mask)
             futureset = TensorDataset(futureTrain)
-            future_trainLoader = DataLoader(futureset, batch_size=128, shuffle=True, drop_last=True)
+            future_trainLoader = DataLoader(futureset, batch_size=128, shuffle=True, pin_memory=True, drop_last=True)
             return curr_trainLoader, curr_testLoader, future_trainLoader
 
         return curr_trainLoader, curr_testLoader, None
-
 
 
 

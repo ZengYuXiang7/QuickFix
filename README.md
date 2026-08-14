@@ -18,10 +18,21 @@ QuickFix/
 ├── modules/            # Model implementations
 │   ├── offline/        # Offline baselines and components
 │   └── online/         # Online models including QuickFix
-│       └── quickfix/   # QuickFix implementation
+│       ├── quickfix/   # QuickFix implementation
+│       ├── stc/        # DSTC reproduction (Xie et al. 2018)
+│       ├── stf/        # STF reproduction (Ahn et al. 2021)
+│       └── nmmf_stream/ # NMMF-Stream online adaptation
 ├── utils/              # Utility functions (metrics, logging, dataloading)
 ├── scripts/            # Shell scripts for running experiments
-├── run_quickfix.py     # Main entry point for QuickFix
+├── extra/              # Supplementary experiments (noise robustness, async speed, perf)
+├── run_ours_quickfix.py     # QuickFix main entry
+├── run_offline_ntc.py          # Offline baselines entry (LTP/NTF/NTC/NTM/NCP/CoSTCo)
+├── run_online_finetune.py     # Online baseline: Finetune
+├── run_online_newonly.py      # Online baseline: NewOnly
+├── run_online_lightnestle.py  # Online baseline: LightNestle
+├── run_online_stc.py          # Online baseline: DSTC (Xie et al. 2018)
+├── run_online_stf.py          # Online baseline: STF (Ahn et al. 2021)
+├── run_online_nmmf_stream.py  # Online baseline: NMMF-Stream
 ├── requirements.txt    # Project dependencies
 └── README.md           # This file
 ```
@@ -42,7 +53,7 @@ Expected structure:
 datasets/
 ├── geant.npy
 ├── abilene.npy
-├── harvard.npy
+├── harvard226.npy
 └── wsdream.npy
 ```
 
@@ -57,17 +68,17 @@ pip install -r requirements.txt
 To run the QuickFix model on the dataset (e.g., Abilene):
 
 ```bash
-python run_quickfix.py --dataset abilene --device cuda --model QuickFix-t
+uv run python run_ours_quickfix.py --dataset abilene --device cuda --model QuickFix-t
 ```
-More arguments could be found in `run_quickfix.py`.
+More arguments could be found in `run_ours_quickfix.py`.
 
 ### Run Offline Baselines
 
-We provide several offline baselines including LTP, NTF, NTC, NTM, NCP, and CoSTCo. You can run them using `run_ntc.py`.
+We provide several offline baselines including LTP, NTF, NTC, NTM, NCP, and CoSTCo. You can run them using `run_offline_ntc.py`.
 
 Example:
 ```bash
-python run_ntc.py --dataset abilene --model LTP --density 0.10
+uv run python run_offline_ntc.py --dataset abilene --model LTP --density 0.10
 ```
 
 Available models: `LTP`, `NTF`, `NTC`, `NTM`, `NCP`, `CoSTCo`.
@@ -79,7 +90,7 @@ We also provide online baselines for comparison.
 #### LightNestle
 To run the LightNestle model:
 ```bash
-python run_lightnestle.py --dataset abilene --model LightNestle --density 0.10
+uv run python run_online_lightnestle.py --dataset abilene --model LightNestle --density 0.10
 ```
 
 #### NewOnly & Finetune
@@ -87,13 +98,26 @@ To run NewOnly (training a new model from scratch at each stage) or Finetune (co
 
 **NewOnly:**
 ```bash
-python run_newonly.py --dataset abilene --model NewOnly --density 0.10
+uv run python run_online_newonly.py --dataset abilene --model NewOnly --density 0.10
 ```
 
 **Finetune:**
 ```bash
-python run_finetune.py --dataset abilene --model Finetune --density 0.10
+uv run python run_online_finetune.py --dataset abilene --model Finetune --density 0.10
 ```
+
+#### Reproduced Online Baselines
+
+Three online baselines from prior work are additionally reproduced as independent
+implementations (no third-party source is vendored):
+
+- **DSTC** (Xie et al., TON 2018): `uv run python run_online_stc.py --dataset geant --variant dstc`
+- **STF** (Ahn et al., 2021): `uv run python run_online_stf.py --dataset geant`
+- **NMMF-Stream**: `uv run python run_online_nmmf_stream.py --dataset geant`
+
+STF's original code ships without a license file, so we re-implemented it rather than
+vendoring the author's source. NMMF-Stream's third-party `author_source/` reference
+files are intentionally excluded from this repository.
 
 ### Common Arguments
 - `--dataset`: The dataset to use.

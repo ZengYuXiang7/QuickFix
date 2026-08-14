@@ -64,13 +64,6 @@ class TimeMixer(Module):
         self.sigmoid = Sigmoid()
         self.linear = Linear(dim, dim)
 
-    # def init_weights(self):
-    #     for m in self.modules():
-    #         if isinstance(m, Linear):
-    #             init.normal_(m.weight, std=0.001)
-    #             if m.bias is not None:
-    #                 init.constant_(m.bias, 0)
-
     def forward(self, prev, curr):
         # Current : Query
         # Previous: Key=Value

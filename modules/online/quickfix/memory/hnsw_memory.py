@@ -102,34 +102,6 @@ class IndexHamHNSWErrorCompensation(ErrorCompensation):
                 compensation[i] = np.sum(selected.astype(np.float32) * w.astype(np.float32))
 
         return torch.from_numpy(compensation).to(self.config.device), torch.from_numpy(lmdas).to(self.config.device)
-    # def correction(self, hidden, k):
-    #     hidden = hidden.detach().cpu().numpy()
-    #     dists, I = self.index.search(hidden, k)  # shape: [B, k]
-    #
-    #     # shape: [B], 默认补偿值和 lambda 值
-    #     compensation = np.zeros(len(hidden), dtype=np.float32)
-    #     lmdas = np.full(len(hidden), self.config.lmda, dtype=np.float32)
-    #
-    #     # 计算阈值：dist[0] + dist[-1] // 2 每一行一个
-    #     thresholds = (dists[:, 0] + dists[:, -1]) // 2
-    #     mask = dists <= thresholds[:, np.newaxis]  # shape: [B, k]
-    #
-    #     # 获取所有 target（shape: [B, k]）
-    #     target_candidates = self.ready_targets[I]
-    #
-    #     # 将掩码作用到 target 上
-    #     masked = np.where(mask, target_candidates, np.nan)  # 无效位置设为 nan
-    #     with np.errstate(invalid='ignore'):
-    #         compensation = np.nanmean(masked, axis=1)  # shape: [B]
-    #
-    #     # 把 nan 变成 0.0（避免无选中时出 nan）
-    #     compensation = np.nan_to_num(compensation, nan=0.0)
-    #
-    #     return (
-    #         torch.from_numpy(compensation).to(self.config.device),
-    #         torch.from_numpy(lmdas).to(self.config.device)
-    #     )
-
 
 
 def _softmax(x, axis=-1):
