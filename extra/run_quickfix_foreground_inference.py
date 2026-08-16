@@ -10,10 +10,16 @@ import os
 import time
 from datetime import datetime, timezone
 
+import faiss
 import numpy as np
 import torch
 
 from modules.online.quickfix.tensor.quick_fix import QuickFix
+from modules.online.quickfix.cuda_inference import (
+    FaissQuickFixInference,
+    RETRIEVAL_CORRECTION_CONTRACT,
+    make_fixed_query_batch,
+)
 
 
 def parse_args():
@@ -24,11 +30,10 @@ def parse_args():
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--parallel", action="store_true")
     parser.add_argument("--barrier-timeout", type=float, default=300.0)
-    parser.add_argument("--max-duration-seconds", type=float, default=300.0)
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=128)
-    parser.add_argument("--duration-seconds", type=float, default=10.0)
-    parser.add_argument("--warmup-steps", type=int, default=100)
+    parser.add_argument("--repeats", type=int, default=2000)
+    parser.add_argument("--warmup-steps", type=int, default=2000)
     parser.add_argument("--input-seed", type=int, default=2026)
     parser.add_argument("--marker-check-interval", type=int, default=100)
     return parser.parse_args()
@@ -123,6 +128,10 @@ def device_record(device):
             if "CUDA_MPS_ACTIVE_THREAD_PERCENTAGE" in os.environ
             else None
         ),
+        "cpu_affinity": sorted(os.sched_getaffinity(0)),
+        "faiss_omp_threads": faiss.omp_get_max_threads(),
+        "torch_num_threads": torch.get_num_threads(),
+        "torch_num_interop_threads": torch.get_num_interop_threads(),
     }
     if device.type == "cuda":
         properties = torch.cuda.get_device_properties(device)
@@ -138,25 +147,21 @@ def device_record(device):
 
 
 def make_synthetic_input(model_config, batch_size, input_seed, device):
-    generator = torch.Generator(device="cpu")
-    generator.manual_seed(input_seed)
-    return {
-        "time": torch.randint(
-            model_config["num_preds"], (batch_size,), generator=generator
-        ).to(device),
-        "user": torch.randint(
-            model_config["num_users"], (batch_size,), generator=generator
-        ).to(device),
-        "service": torch.randint(
-            model_config["num_servs"], (batch_size,), generator=generator
-        ).to(device),
-    }
+    return make_fixed_query_batch(
+        batch_size,
+        model_config["num_users"],
+        model_config["num_servs"],
+        model_config["num_preds"],
+        input_seed,
+        device,
+    )
 
 
 def main():
     args = parse_args()
     args.run_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device(args.device)
+    torch.set_float32_matmul_precision("highest")
     checkpoint_path = args.checkpoint or args.run_dir / "initial_model.pt"
     if args.parallel:
         wait_for_path(checkpoint_path, args.barrier_timeout)
@@ -174,7 +179,7 @@ def main():
     loaded_parameter_hash = state_dict_sha256(model.state_dict())
     assert loaded_parameter_hash == checkpoint["initial_parameter_sha256"]
 
-    synthetic_input = make_synthetic_input(
+    query_time, query_user, query_service = make_synthetic_input(
         model_config, args.batch_size, args.input_seed, device
     )
     cache_start = time.perf_counter()
@@ -182,13 +187,27 @@ def main():
     synchronize(device)
     cache_build_seconds = time.perf_counter() - cache_start
 
+    memory_generator = torch.Generator(device=device)
+    memory_generator.manual_seed(model_config["memory_seed"])
+    memory_start = time.perf_counter()
+    inference = FaissQuickFixInference(
+        predictor=model.light_tc,
+        error_memory=model.online_error_memory,
+        query_time=query_time,
+        query_user=query_user,
+        query_service=query_service,
+        memory_size=model_config["memory_size"],
+        topk=model_config["topk"],
+        generator=memory_generator,
+    )
+    synchronize(device)
+    memory_build_seconds = time.perf_counter() - memory_start
+
     with torch.inference_mode():
         for _ in range(args.warmup_steps):
-            output = model.light_tc.predict_forward(
-                synthetic_input["time"],
-                synthetic_input["user"],
-                synthetic_input["service"],
-            )
+            inference.prepare()
+            synchronize(device)
+            output = inference()
         synchronize(device)
 
     inference_ready_path = args.run_dir / "inference.ready.json"
@@ -232,31 +251,19 @@ def main():
     post_training_latencies_ms = []
     solo_latencies_ms = []
     training_done = None
-    iteration = 0
     output = None
 
     with torch.inference_mode():
-        while True:
-            elapsed = time.perf_counter() - wall_start
-            if args.parallel:
-                if iteration % args.marker_check_interval == 0:
-                    training_done = matching_session_marker(
-                        training_done_path, session_id
-                    )
-                minimum_duration_complete = elapsed >= args.duration_seconds
-                training_complete = training_done is not None
-                maximum_duration_reached = elapsed >= args.max_duration_seconds
-                if (minimum_duration_complete and training_complete) or maximum_duration_reached:
-                    break
-            elif elapsed >= args.duration_seconds:
-                break
-
+        for iteration in range(args.repeats):
+            if args.parallel and iteration % args.marker_check_interval == 0:
+                training_done = matching_session_marker(
+                    training_done_path,
+                    session_id,
+                )
+            inference.prepare()
+            synchronize(device)
             iteration_start = time.perf_counter()
-            output = model.light_tc.predict_forward(
-                synthetic_input["time"],
-                synthetic_input["user"],
-                synthetic_input["service"],
-            )
+            output = inference()
             synchronize(device)
             latency_ms = (time.perf_counter() - iteration_start) * 1000.0
             if not args.parallel:
@@ -265,7 +272,6 @@ def main():
                 concurrent_latencies_ms.append(latency_ms)
             else:
                 post_training_latencies_ms.append(latency_ms)
-            iteration += 1
 
     synchronize(device)
     wall_seconds = time.perf_counter() - wall_start
@@ -293,6 +299,7 @@ def main():
     all_latencies_ms = (
         solo_latencies_ms + concurrent_latencies_ms + post_training_latencies_ms
     )
+    batch_latency = latency_summary(all_latencies_ms)
     result = {
         "status": "completed",
         "role": "foreground_inference",
@@ -306,12 +313,39 @@ def main():
             "total_steps": training_config["total_steps"],
         },
         "inference_config": {
+            "benchmark_contract": RETRIEVAL_CORRECTION_CONTRACT,
+            "dataset": model_config["dataset"],
             "batch_size": args.batch_size,
-            "minimum_duration_seconds": args.duration_seconds,
             "warmup_steps": args.warmup_steps,
+            "measured_repetitions": args.repeats,
             "input_seed": args.input_seed,
+            "query_time_index": int(query_time[0].item()),
+            "unique_coordinate_count": int(
+                torch.unique(
+                    query_user * model_config["num_servs"] + query_service
+                ).numel()
+            ),
             "precision": "float32",
-            "measurement_scope": "cached predict_forward with synchronized device",
+            "density": model_config["density"],
+            "topk": model_config["topk"],
+            "lambda": model_config["lmda"],
+            "memory_size": model_config["memory_size"],
+            "memory_seed": model_config["memory_seed"],
+            "lsh_bits": model_config["lsh_bits"],
+            "retrieval": (
+                "CPU FAISS IndexBinaryHNSW search over IndexLSH codes"
+            ),
+            "aggregation": "vectorized NumPy mean",
+            "timed_scope": "retrieval_to_corrected_output",
+            "measurement_scope": (
+                "FAISS query encoding and top-k retrieval, distance-threshold "
+                "selection, vectorized NumPy Mean aggregation, CPU-to-CUDA "
+                "transfer, and final error correction"
+            ),
+            "excluded_scope": (
+                "predictor, hidden CUDA-to-CPU transfer, cache construction, "
+                "memory append, and FAISS index training/insertion"
+            ),
             "synthetic_workload": True,
         },
         "checkpoint": str(checkpoint_path),
@@ -321,24 +355,26 @@ def main():
         "final_checkpoint_verified": final_checkpoint_verified,
         "final_parameter_sha256": final_parameter_hash,
         "cache_build_seconds": cache_build_seconds,
+        "memory_build_seconds": memory_build_seconds,
         "started_at": started_at,
         "finished_at": finished_at,
         "started_unix_ns": started_unix_ns,
         "finished_unix_ns": finished_unix_ns,
         "wall_seconds": wall_seconds,
-        "iterations": iteration,
-        "requests_per_second": iteration * args.batch_size / wall_seconds,
-        "batch_latency_ms": latency_summary(all_latencies_ms),
+        "iterations": args.repeats,
+        "samples_per_second": args.batch_size * 1000.0 / batch_latency["mean"],
+        "batch_latency_ms": batch_latency,
         "concurrent_batch_latency_ms": latency_summary(concurrent_latencies_ms),
         "post_training_batch_latency_ms": latency_summary(post_training_latencies_ms),
         "solo_batch_latency_ms": latency_summary(solo_latencies_ms),
-        "prediction_checksum": float(output["preds"].sum().detach().cpu()),
+        "prediction_checksum": float(output.sum().detach().cpu()),
     }
     atomic_json_dump(result, result_path)
     print(
         f"foreground inference completed | mode={result['mode']} | "
-        f"requests/s={result['requests_per_second']:.2f} | "
-        f"p95={result['batch_latency_ms']['p95']:.3f} ms | "
+        f"samples/s={result['samples_per_second']:.2f} | "
+        f"mean={result['batch_latency_ms']['mean']:.3f} ms | "
+        f"median={result['batch_latency_ms']['p50']:.3f} ms | "
         f"workload_id={workload_id[:12]} | result={result_path}"
     )
 

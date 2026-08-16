@@ -63,6 +63,18 @@ Install all packages required.
 pip install -r requirements.txt
 ```
 
+#### Experiment Environment
+
+| Component | Configuration |
+|---|---|
+| CPU | Intel Core i9-13900K |
+| GPU | NVIDIA GeForce RTX 4090 (24 GB) |
+| OS | Ubuntu 22.04 |
+| Python | 3.12.13 |
+| PyTorch | 2.13.0+cu130 |
+| CUDA | 13.0 |
+| NVIDIA Driver | 595.71.05 |
+
 ### Run QuickFix
 
 To run the QuickFix model on the dataset (e.g., Abilene):
@@ -82,6 +94,11 @@ uv run python run_offline_ntc.py --dataset abilene --model LTP --density 0.10
 ```
 
 Available models: `LTP`, `NTF`, `NTC`, `NTM`, `NCP`, `CoSTCo`.
+
+#### Gradient-free baselines
+
+`scripts/run_gradient_free.sh` runs the interpolation, kNN, latent-kNN, and
+residual-kNN experiments.
 
 ### Run Online Baselines
 
@@ -118,6 +135,13 @@ implementations (no third-party source is vendored):
 STF's original code ships without a license file, so we re-implemented it rather than
 vendoring the author's source. NMMF-Stream's third-party `author_source/` reference
 files are intentionally excluded from this repository.
+
+#### Speed experiments
+
+```bash
+bash scripts/run_cuda_inference_speed.sh
+bash scripts/run_async_speed.sh
+```
 
 ### Common Arguments
 - `--dataset`: The dataset to use.

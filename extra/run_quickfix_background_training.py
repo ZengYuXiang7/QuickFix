@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from modules.online.quickfix.tensor.quick_fix import QuickFix
+from modules.online.quickfix.cuda_inference import online_memory_size
 
 
 def parse_args():
@@ -27,13 +28,20 @@ def parse_args():
     parser.add_argument("--barrier-timeout", type=float, default=300.0)
     parser.add_argument("--device", type=str, default="cuda:0")
 
-    parser.add_argument("--num-users", type=int, default=23)
-    parser.add_argument("--num-servs", type=int, default=23)
-    parser.add_argument("--num-times", type=int, default=200)
-    parser.add_argument("--num-preds", type=int, default=75)
-    parser.add_argument("--num-offsets", type=int, default=50)
+    parser.add_argument("--dataset", type=str, default="abilene")
+    parser.add_argument("--num-users", type=int, default=12)
+    parser.add_argument("--num-servs", type=int, default=12)
+    parser.add_argument("--num-times", type=int, default=400)
+    parser.add_argument("--num-preds", type=int, default=60)
+    parser.add_argument("--num-offsets", type=int, default=45)
     parser.add_argument("--window", type=int, default=12)
-    parser.add_argument("--rank", type=int, default=30)
+    parser.add_argument("--rank", type=int, default=20)
+    parser.add_argument("--density", type=float, default=0.02)
+    parser.add_argument("--topk", type=int, default=6)
+    parser.add_argument("--lmda", type=float, default=0.8)
+    parser.add_argument("--lsh-bits", type=int, default=64)
+    parser.add_argument("--memory-size", type=int, default=None)
+    parser.add_argument("--memory-seed", type=int, default=2027)
 
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--epochs", type=int, default=50)
@@ -147,6 +155,9 @@ def device_record(device):
             if "CUDA_MPS_ACTIVE_THREAD_PERCENTAGE" in os.environ
             else None
         ),
+        "cpu_affinity": sorted(os.sched_getaffinity(0)),
+        "torch_num_threads": torch.get_num_threads(),
+        "torch_num_interop_threads": torch.get_num_interop_threads(),
     }
     if device.type == "cuda":
         properties = torch.cuda.get_device_properties(device)
@@ -162,7 +173,17 @@ def device_record(device):
 
 
 def make_model_config(args):
+    memory_size = args.memory_size
+    if memory_size is None:
+        memory_size = online_memory_size(
+            args.density,
+            args.num_preds,
+            args.num_users,
+            args.num_servs,
+            args.batch_size,
+        )
     return {
+        "dataset": args.dataset,
         "num_users": args.num_users,
         "num_servs": args.num_servs,
         "num_times": args.num_times,
@@ -172,8 +193,13 @@ def make_model_config(args):
         "rank": args.rank,
         "device": args.device,
         "extender": 1,
-        "lmda": 0.73,
-        "retrieved_method": "softmax",
+        "density": args.density,
+        "topk": args.topk,
+        "lmda": args.lmda,
+        "lsh_bits": args.lsh_bits,
+        "memory_size": memory_size,
+        "memory_seed": args.memory_seed,
+        "retrieved_method": "mean",
     }
 
 
@@ -262,6 +288,7 @@ def main():
     args = parse_args()
     args.run_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device(args.device)
+    torch.set_float32_matmul_precision("highest")
     set_reproducible_seed(args.model_seed)
 
     model_config = make_model_config(args)

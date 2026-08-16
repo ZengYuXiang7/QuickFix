@@ -28,7 +28,6 @@ class QuickFix(Module):
         self.training_time = 0.0
 
     def fit_offline(self, trainLoader, validLoader=None):
-        # Train Tensor Completion
         monitor = EarlyStopMonitor(self.config.patience, min_epoch=5)
         optimizer_tc = torch.optim.Adam(self.light_tc.curr_model.parameters(), lr=self.config.tc_lr, weight_decay=self.config.tc_wd)
         lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer_tc, T_0=3, T_mult=20, eta_min=1e-6)
@@ -53,7 +52,6 @@ class QuickFix(Module):
                     print(f"Tensor Completion: Early Stop at Epoch {epoch}, Best Epoch {monitor.epoch}")
                 break
 
-        # Train Knowledge Transfer
         monitor = EarlyStopMonitor(self.config.patience, min_epoch=5)
         optimizer_tf = torch.optim.Adam(self.light_tc.transfer.parameters(), lr=self.config.tf_lr, weight_decay=self.config.tf_wd)
         lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer_tf, T_0=3, T_mult=20, eta_min=1e-6)
@@ -98,7 +96,7 @@ class QuickFix(Module):
         self.config.log.only_print('Training Extender in the background')
         optimizer_pt = torch.optim.Adam(self.light_tc.extender.parameters(), lr=self.config.pt_lr, weight_decay=self.config.pt_wd)
         lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer_pt, T_0=3, T_mult=20, eta_min=1e-6)
-        monitor = EarlyStopMonitor(self.config.patience, min_epoch=7)
+        monitor = EarlyStopMonitor(self.config.patience, min_epoch=5)
         initial_state = self.light_tc.extender.state_dict()
         torch.set_grad_enabled(False)
         self.light_tc.setup_cache(select='predict')
@@ -110,7 +108,7 @@ class QuickFix(Module):
         self.light_tc.reset_cache()
         torch.set_grad_enabled(True)
         initial_res = initial_metrics.compute()
-        initial_NMAE = initial_res['NMAE']  # 保存训练前的 NMAE 值
+        initial_NMAE = initial_res['NMAE']
 
         predictor_time = 0.
         for epoch in range(self.config.pt_epochs):
@@ -127,7 +125,6 @@ class QuickFix(Module):
             t2 = time()
             predictor_time += t2 - t1
             lr_scheduler.step()
-            # 评估验证集上的表现
             torch.set_grad_enabled(False)
             self.light_tc.setup_cache(select='predict')
             metrics = VectorMetricComputer(len(validLoader.dataset), self.config.device)
@@ -139,7 +136,6 @@ class QuickFix(Module):
             torch.set_grad_enabled(True)
             res = metrics.compute()
             vRMSE, vNMAE = res['NRMSE'], res['NMAE']
-            # 正常的早停监控
             monitor.track(epoch, self.light_tc.extender.state_dict(), vNMAE)
             if monitor.early_stop() and monitor.params is not None:
                 self.light_tc.extender.load_state_dict(monitor.params)
@@ -170,14 +166,10 @@ class QuickFix(Module):
                 output = self.light_tc.predict_forward(timeIdx, userIdx, servIdx)
                 error_memory = self.online_error_memory
 
-            # Error Compensation
             if correction:
                 queries = output['hidden']
-                # 进行一次top-10抓取，然后按照索引提取
                 for i in range(len(topk)):
-                    t1 = time()
-                    compensates, lmdas = error_memory.correction(queries, topk[i] + 1)
-                    t2 = time()
+                    compensates, lmdas = error_memory.correction(queries, topk[i])
 
                     corrected = lmdas * compensates + (1-lmdas) * output["preds"]
                     global_metrics[i].append(corrected, targets, timeIdx, userIdx, servIdx)
@@ -231,12 +223,10 @@ class QuickFix(Module):
                 output = self.light_tc.predict_forward(timeIdx, userIdx, servIdx)
                 error_memory = which_memory
 
-            # Error Compensation
             if correction:
                 queries = output['hidden']
-                # 进行一次top-10抓取，然后按照索引提取
                 for i in range(len(topk)):
-                    compensates, lmdas = error_memory.correction(queries, topk[i] + 1)
+                    compensates, lmdas = error_memory.correction(queries, topk[i])
                     corrected = lmdas * compensates + (1 - lmdas) * output["preds"]
                     local_metrics[i].append(corrected, targets)
             else:

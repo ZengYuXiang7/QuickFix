@@ -1,24 +1,31 @@
 #!/bin/bash
-# Auto-cd to project root so relative paths resolve regardless of working directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 set -e
 
-# Async speed: QuickFix foreground inference vs background training on one RTX 4090.
-# serial     — background training finishes first, then foreground inference runs
-# concurrent — both share the GPU through CUDA MPS
-
 device='cuda:0'
+bs=128
+repeats=2000
+warmup=2000
+mps_percentage=50
+foreground_threads=16
+background_threads=4
+foreground_cpus='0,2,4,6,8,10,12,14,16-23'
+background_cpus='24-27'
+mps_cpus='28-31'
 
-# --- Serial baseline ---
-run_dir="results/async_speed/serial_$(date +%Y%m%d_%H%M%S)_$$"
+# --- Isolated ---
+run_dir="results/async_speed/isolated_abilene_$(date +%Y%m%d_%H%M%S)_$$"
 mkdir -p "$run_dir"
 serial_start=$SECONDS
 
-uv run python extra/run_quickfix_background_training.py \
-  --run-dir "$run_dir" --device "$device" \
-  --num-users 23 --num-servs 23 --num-times 200 --num-preds 75 \
-  --num-offsets 50 --window 12 --rank 30 --batch-size 128 \
+OMP_NUM_THREADS="$background_threads" MKL_NUM_THREADS="$background_threads" OPENBLAS_NUM_THREADS="$background_threads" \
+taskset -c "$background_cpus" uv run python extra/run_quickfix_background_training.py \
+  --run-dir "$run_dir" --dataset abilene --device "$device" \
+  --num-users 12 --num-servs 12 --num-times 400 --num-preds 60 \
+  --num-offsets 45 --window 12 --rank 20 --batch-size "$bs" \
+  --density 0.02 --topk 6 --lmda 0.8 --lsh-bits 64 \
+  --memory-size 128 --memory-seed 2027 \
   --epochs 50 --steps-per-epoch 20 --warmup-steps 20 \
   --learning-rate 1e-3 --weight-decay 1e-5 \
   --model-seed 2023 --training-seed 2024 --data-seed 2025 \
@@ -27,41 +34,47 @@ uv run python extra/run_quickfix_background_training.py \
 training_seconds=$((SECONDS - serial_start))
 inference_start=$SECONDS
 
-uv run python extra/run_quickfix_foreground_inference.py \
-  --run-dir "$run_dir" --device "$device" --batch-size 128 \
-  --duration-seconds 10 --warmup-steps 100 --input-seed 2026 \
+OMP_NUM_THREADS="$foreground_threads" MKL_NUM_THREADS="$foreground_threads" OPENBLAS_NUM_THREADS="$foreground_threads" \
+taskset -c "$foreground_cpus" uv run python extra/run_quickfix_foreground_inference.py \
+  --run-dir "$run_dir" --device "$device" --batch-size "$bs" \
+  --repeats "$repeats" --warmup-steps "$warmup" --input-seed 2026 \
   >"$run_dir/foreground_inference.stdout.log" 2>&1
 
 inference_seconds=$((SECONDS - inference_start))
-printf 'serial: training=%ss inference=%ss total=%ss results=%s\n' \
+printf 'isolated: training=%ss inference=%ss total=%ss results=%s\n' \
   "$training_seconds" "$inference_seconds" "$((SECONDS - serial_start))" "$run_dir" \
   | tee "$run_dir/serial_summary.log"
 
-# --- Concurrent (MPS) ---
-run_dir="results/async_speed/concurrent_mps_$(date +%Y%m%d_%H%M%S)_$$"
+# --- Concurrent ---
+run_dir="results/async_speed/concurrent_mps_abilene_$(date +%Y%m%d_%H%M%S)_$$"
 mkdir -p "$run_dir/mps_logs"
 
 export CUDA_VISIBLE_DEVICES=0
 export CUDA_MPS_PIPE_DIRECTORY="/tmp/quickfix-mps-pipe-$UID-$$"
 export CUDA_MPS_LOG_DIRECTORY="$PWD/$run_dir/mps_logs"
 mkdir -p "$CUDA_MPS_PIPE_DIRECTORY"
-nvidia-cuda-mps-control -d
+taskset -c "$mps_cpus" nvidia-cuda-mps-control -d
 trap 'echo quit | nvidia-cuda-mps-control >/dev/null' EXIT
 
-# per-client active-thread caps: foreground 70% / background 30%
-CUDA_MPS_ACTIVE_THREAD_PERCENTAGE=30 uv run python extra/run_quickfix_background_training.py \
-  --parallel --run-dir "$run_dir" --device "$device" \
-  --num-users 23 --num-servs 23 --num-times 200 --num-preds 75 \
-  --num-offsets 50 --window 12 --rank 30 --batch-size 128 \
+OMP_NUM_THREADS="$background_threads" MKL_NUM_THREADS="$background_threads" OPENBLAS_NUM_THREADS="$background_threads" \
+CUDA_MPS_ACTIVE_THREAD_PERCENTAGE="$mps_percentage" \
+taskset -c "$background_cpus" uv run python extra/run_quickfix_background_training.py \
+  --parallel --run-dir "$run_dir" --dataset abilene --device "$device" \
+  --num-users 12 --num-servs 12 --num-times 400 --num-preds 60 \
+  --num-offsets 45 --window 12 --rank 20 --batch-size "$bs" \
+  --density 0.02 --topk 6 --lmda 0.8 --lsh-bits 64 \
+  --memory-size 128 --memory-seed 2027 \
   --epochs 50 --steps-per-epoch 20 --warmup-steps 20 \
   --learning-rate 1e-3 --weight-decay 1e-5 \
   --model-seed 2023 --training-seed 2024 --data-seed 2025 \
   >"$run_dir/background_training.stdout.log" 2>&1 &
 training_pid=$!
 
-CUDA_MPS_ACTIVE_THREAD_PERCENTAGE=70 uv run python extra/run_quickfix_foreground_inference.py \
-  --parallel --run-dir "$run_dir" --device "$device" --batch-size 128 \
-  --duration-seconds 10 --warmup-steps 100 --input-seed 2026 \
+OMP_NUM_THREADS="$foreground_threads" MKL_NUM_THREADS="$foreground_threads" OPENBLAS_NUM_THREADS="$foreground_threads" \
+CUDA_MPS_ACTIVE_THREAD_PERCENTAGE="$mps_percentage" \
+taskset -c "$foreground_cpus" uv run python extra/run_quickfix_foreground_inference.py \
+  --parallel --run-dir "$run_dir" --device "$device" --batch-size "$bs" \
+  --repeats "$repeats" --warmup-steps "$warmup" --input-seed 2026 \
   >"$run_dir/foreground_inference.stdout.log" 2>&1
 
 wait "$training_pid"

@@ -93,7 +93,6 @@ def ExecuteOnce(config, runId):
                 online_wiec_metrics[i].reset()
                 online_coms_metrics[i].reset()
 
-        # Step1: 训练离线模型，这是非在线更新尺度
         trainLoader, validLoader, testLoader = seqset.get_loaders()
         log.only_print("offline training")
         model.fit_offline(trainLoader, validLoader)
@@ -107,7 +106,6 @@ def ExecuteOnce(config, runId):
             topk=None,
         )
 
-        # Step2: 以在线误差补偿器作为在线更新尺度
         trainLoader, validLoader, testLoader = seqset.get_online_loaders()
 
         log.only_print("online without correction")
@@ -133,7 +131,6 @@ def ExecuteOnce(config, runId):
             topk=topk,
         )
 
-        # Step3: 训练模型时间轴预测能力
         trainLoader, validLoader, testLoader = seqset.get_predictor_loaders()
         model.fit_predict(
             trainLoader, validLoader, online_noec_metrics.compute()["NMAE"]
@@ -213,10 +210,8 @@ def Execute(config):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    # Debug Configuration
     parser.add_argument("--debug", type=bool, default=False)
 
-    # Dataset Configuration
     parser.add_argument("--dataset", type=str, default="geant")
     parser.add_argument("--density", type=float, default=0.02)
     parser.add_argument("--rounds", type=int, default=1)
@@ -235,11 +230,9 @@ if __name__ == "__main__":
         help="Maximum relative change of each selected training value",
     )
 
-    # Error Compensation Configuration
     parser.add_argument("--topk", type=int, default=1)
     parser.add_argument("--lmda", type=float, default=0.73)
 
-    # Learning Rate and Weight Decay Configuration
     parser.add_argument("--tc_lr", type=float, default=2e-3)
     parser.add_argument("--tc_wd", type=float, default=1e-5)
     parser.add_argument("--tf_lr", type=float, default=2e-3)
@@ -247,8 +240,8 @@ if __name__ == "__main__":
     parser.add_argument("--pt_lr", type=float, default=1e-3)
     parser.add_argument("--pt_wd", type=float, default=1e-5)
     parser.add_argument("--retrieved_method", type=str, default="softmax")
+    parser.add_argument("--softmax_temperature", type=float, default=1.0)
 
-    # Tensor Completion Configuration
     parser.add_argument("--model", type=str, default="QuickFix-t")
     parser.add_argument("--num_users", type=int, default=23)
     parser.add_argument("--num_servs", type=int, default=23)
