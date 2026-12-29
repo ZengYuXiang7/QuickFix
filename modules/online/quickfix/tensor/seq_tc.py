@@ -106,6 +106,7 @@ class NeuSeqTC(Module):
         init_time_embeds = torch.cat([shift_time_embeds, mean_time_embeds], dim=0)
         self.curr_model._time_embeds[0] = Embedding.from_pretrained(init_time_embeds, freeze=False)
 
+
     def predict_forward(self, timeIdx, userIdx, servIdx):
         align_loss = 0
         if self.online_embed_cache['active']:

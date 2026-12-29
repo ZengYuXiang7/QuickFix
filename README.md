@@ -1,10 +1,10 @@
-# QuickFix: : Online Sparse Network Monitoring via Predictive Error Compensation
+# QuickFix: Online Sparse Network Monitoring via Predictive Error Compensation
 
 ![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 
-> ⚠️ **Warning**: This paper is currently under review. The code provided here may not be the finalized version.
+Published in [IEEE Transactions on Mobile Computing](https://doi.org/10.1109/TMC.2026.3752981), 2026.
 
 ## Abstract
 
@@ -155,12 +155,14 @@ bash scripts/run_async_speed.sh
 If you find this work useful in your research, please cite our paper:
 
 ```bibtex
-@article{quickfix2024,
-  title={QuickFix: Online Sparse Network Monitoring via
-Predictive Error Compensation},
-  author={Yuhui Li, Yuxiang Zeng, Wei Liang, Cangming Liang, Zulong Diao, Kun Xie, Kenli Li},
-  journal={Under Review},
-  year={2026}
+@article{Li_2026,
+  title={QuickFix: Online Sparse Network Monitoring via Predictive Error Compensation},
+  author={Li, Yuhui and Zeng, Yuxiang and Liang, Wei and Liang, Cangming and Diao, Zulong and Xie, Kun and Li, Kenli},
+  journal={IEEE Transactions on Mobile Computing},
+  publisher={Institute of Electrical and Electronics Engineers (IEEE)},
+  year={2026},
+  pages={1--16},
+  doi={10.1109/TMC.2026.3752981}
 }
 ```
 
